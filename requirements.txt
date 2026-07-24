@@ -7,8 +7,15 @@ python-dotenv>=1.0.0
 feedparser>=6.0.11
 beautifulsoup4>=4.12.3
 
-# Web dashboard
+# Local web dashboard (app.py)
 Flask>=3.0.0
 
 # Scheduled mode (used by run.py --schedule)
 schedule>=1.2.1
+
+# --- Hosting extras (only needed to run the hosted Streamlit dashboard and/or
+# use a Turso database; local Flask + SQLite use works without these) ---------
+# Streamlit Community Cloud installs from this file, so they live here to make
+# deployment zero-config.
+streamlit>=1.36.0
+libsql-experimental>=0.0.40   # Turso / libSQL client (remote SQLite)

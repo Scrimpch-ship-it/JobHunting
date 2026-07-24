@@ -1,0 +1,65 @@
+name: Daily job fetch & digest
+
+# Runs the pipeline on a schedule (free on GitHub Actions), writing to your
+# Turso database and emailing you the digest. Because data lives in Turso, no
+# database is committed back to the repo.
+#
+# Required repository secrets (Settings -> Secrets and variables -> Actions):
+#   TURSO_DATABASE_URL, TURSO_AUTH_TOKEN   (so runs share one persistent DB)
+#   REED_API_KEY                           (optional, enables Reed)
+#   ADZUNA_APP_ID, ADZUNA_APP_KEY          (optional, enables Adzuna)
+#   SMTP_HOST, SMTP_PORT, SMTP_USER,       (optional; without these the digest
+#   SMTP_PASSWORD, DIGEST_TO               is uploaded as an artifact instead)
+
+on:
+  schedule:
+    - cron: "30 6 * * *"   # 06:30 UTC daily
+  workflow_dispatch: {}     # allow manual runs from the Actions tab
+
+# Avoid overlapping runs.
+concurrency:
+  group: daily-job-fetch
+  cancel-in-progress: false
+
+jobs:
+  fetch-and-digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+      TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+      REED_API_KEY: ${{ secrets.REED_API_KEY }}
+      ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+      ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+      SMTP_HOST: ${{ secrets.SMTP_HOST }}
+      SMTP_PORT: ${{ secrets.SMTP_PORT }}
+      SMTP_USER: ${{ secrets.SMTP_USER }}
+      SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+      SMTP_USE_TLS: ${{ secrets.SMTP_USE_TLS }}
+      DIGEST_TO: ${{ secrets.DIGEST_TO }}
+      DIGEST_FROM: ${{ secrets.DIGEST_FROM }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          # sgmllib3k (a feedparser dep) needs the stdlib distutils to build.
+          SETUPTOOLS_USE_DISTUTILS=stdlib pip install --no-build-isolation sgmllib3k || true
+          pip install -r requirements.txt
+
+      - name: Run pipeline (fetch, match, digest)
+        run: python run.py --once
+
+      - name: Upload digest as artifact (fallback when SMTP not configured)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: digest
+          path: digest.html
+          if-no-files-found: ignore

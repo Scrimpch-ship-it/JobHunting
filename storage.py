@@ -20,9 +20,39 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Iterator, Optional
 
-# Database location. Override with the JOBS_DB env var (handy for testing or
-# keeping the DB somewhere other than the project folder).
+# ---------------------------------------------------------------------------
+# Backend selection.
+#
+# Two interchangeable backends, chosen at runtime from the environment:
+#   * Local SQLite (default) - a file on disk. Great for running on your own
+#     machine.
+#   * Turso / libSQL - a free hosted SQLite-compatible database. Used when
+#     TURSO_DATABASE_URL is set, so the app can run somewhere with an ephemeral
+#     filesystem (e.g. Streamlit Community Cloud) and still keep its data.
+#
+# The rest of the module is backend-agnostic: it only uses execute/commit and
+# reads rows as dicts via the helpers below, which work on both drivers.
+# ---------------------------------------------------------------------------
+
+# Local SQLite location. Override with JOBS_DB (handy for tests or storing the
+# DB outside the project folder). Ignored when Turso is configured.
 DB_PATH = Path(os.getenv("JOBS_DB") or (Path(__file__).resolve().parent / "jobs.db"))
+
+# When using Turso, an embedded replica is cached at this local path and synced
+# with the remote primary. It's just a cache - the source of truth is Turso.
+_REPLICA_PATH = Path(
+    os.getenv("TURSO_REPLICA_PATH")
+    or (Path(__file__).resolve().parent / "turso-replica.db")
+)
+
+
+def using_turso() -> bool:
+    """True when a Turso/libSQL remote is configured via the environment."""
+    return bool(os.getenv("TURSO_DATABASE_URL"))
+
+
+def backend_name() -> str:
+    return "turso" if using_turso() else "sqlite"
 
 # Valid values for the jobs.status column.
 STATUSES = ("new", "seen", "saved", "dismissed")
@@ -104,15 +134,62 @@ def make_dedupe_key(title: str, company: str, location: str) -> str:
 # Connection / schema
 # ---------------------------------------------------------------------------
 @contextmanager
-def connect(db_path: Path | str = DB_PATH) -> Iterator[sqlite3.Connection]:
-    conn = sqlite3.connect(str(db_path))
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
+def connect(db_path: Path | str = DB_PATH) -> Iterator:
+    """Yield a DB connection for the active backend.
+
+    On the way out it commits, and for Turso it also syncs the embedded replica
+    so writes reach the remote primary. Rows come back as plain tuples on both
+    drivers - read them with :func:`rows` / :func:`one`, never index by name.
+    """
+    turso_url = os.getenv("TURSO_DATABASE_URL")
+    if turso_url:
+        import libsql_experimental as libsql  # lazy: only needed for Turso
+
+        conn = libsql.connect(
+            str(_REPLICA_PATH),
+            sync_url=turso_url,
+            auth_token=os.getenv("TURSO_AUTH_TOKEN", ""),
+        )
+        _safe_sync(conn)  # pull latest before anyone reads
+        is_turso = True
+    else:
+        conn = sqlite3.connect(str(db_path))
+        is_turso = False
+
     try:
         yield conn
         conn.commit()
+        if is_turso:
+            _safe_sync(conn)  # push/refresh after writes
     finally:
-        conn.close()
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001 - close is best-effort
+            pass
+
+
+def _safe_sync(conn) -> None:
+    try:
+        conn.sync()
+    except Exception:  # noqa: BLE001 - sync failures shouldn't crash a request
+        pass
+
+
+def rows(cur) -> list[dict]:
+    """Materialise a cursor's results as a list of dicts (driver-agnostic)."""
+    if cur.description is None:
+        return []
+    cols = [d[0] for d in cur.description]
+    return [dict(zip(cols, row)) for row in cur.fetchall()]
+
+
+def one(cur) -> Optional[dict]:
+    """Return the first row as a dict, or None."""
+    if cur.description is None:
+        return None
+    cols = [d[0] for d in cur.description]
+    row = cur.fetchone()
+    return dict(zip(cols, row)) if row is not None else None
 
 
 SCHEMA = """
@@ -164,10 +241,10 @@ def upsert_job(conn: sqlite3.Connection, job: Job) -> tuple[int, bool]:
     user-set ``status``. Returns (row_id, is_new).
     """
     now = _now()
-    row = conn.execute(
+    row = one(conn.execute(
         "SELECT id FROM jobs WHERE source = ? AND external_id = ?",
         (job.source, job.external_id),
-    ).fetchone()
+    ))
 
     if row is None:
         cur = conn.execute(
@@ -241,10 +318,7 @@ def update_status(
 def get_all_jobs(db_path: Path | str = DB_PATH) -> list[dict]:
     """Every job row, newest sighting first (used by the matcher)."""
     with connect(db_path) as conn:
-        rows = conn.execute(
-            "SELECT * FROM jobs ORDER BY last_seen DESC"
-        ).fetchall()
-    return [dict(r) for r in rows]
+        return rows(conn.execute("SELECT * FROM jobs ORDER BY last_seen DESC"))
 
 
 def query_jobs(
@@ -299,16 +373,16 @@ def query_jobs(
     sql = f"SELECT * FROM jobs {where_sql} ORDER BY {sort_sql} {order_sql}"
 
     with connect(db_path) as conn:
-        rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
+        result_rows = rows(conn.execute(sql, tuple(params)))
 
     if not collapse_duplicates:
-        return rows
+        return result_rows
 
     # Collapse duplicates: keep the best-scoring row per dedupe_key, but only
     # among rows that survived the filters above (so filtering stays intuitive).
     best: dict[str, dict] = {}
     counts: dict[str, int] = {}
-    for r in rows:
+    for r in result_rows:
         key = r["dedupe_key"] or f"__id{r['id']}"
         counts[key] = counts.get(key, 0) + 1
         if key not in best or r["score"] > best[key]["score"]:
@@ -332,8 +406,7 @@ def query_jobs(
 
 def get_job(job_id: int, db_path: Path | str = DB_PATH) -> Optional[dict]:
     with connect(db_path) as conn:
-        row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
-    return dict(row) if row else None
+        return one(conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)))
 
 
 def get_new_jobs_for_digest(
@@ -356,10 +429,10 @@ def get_new_jobs_for_digest(
         f"ORDER BY score DESC"
     )
     with connect(db_path) as conn:
-        rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
+        result_rows = rows(conn.execute(sql, tuple(params)))
 
     best: dict[str, dict] = {}
-    for r in rows:
+    for r in result_rows:
         key = r["dedupe_key"] or f"__id{r['id']}"
         if key not in best or r["score"] > best[key]["score"]:
             best[key] = r
@@ -369,18 +442,22 @@ def get_new_jobs_for_digest(
 
 def get_sources(db_path: Path | str = DB_PATH) -> list[str]:
     with connect(db_path) as conn:
-        rows = conn.execute(
-            "SELECT DISTINCT source FROM jobs ORDER BY source"
-        ).fetchall()
-    return [r["source"] for r in rows]
+        return [
+            r["source"]
+            for r in rows(conn.execute(
+                "SELECT DISTINCT source FROM jobs ORDER BY source"
+            ))
+        ]
 
 
 def counts_by_status(db_path: Path | str = DB_PATH) -> dict:
     with connect(db_path) as conn:
-        rows = conn.execute(
-            "SELECT status, COUNT(*) AS n FROM jobs GROUP BY status"
-        ).fetchall()
-    return {r["status"]: r["n"] for r in rows}
+        return {
+            r["status"]: r["n"]
+            for r in rows(conn.execute(
+                "SELECT status, COUNT(*) AS n FROM jobs GROUP BY status"
+            ))
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -388,7 +465,7 @@ def counts_by_status(db_path: Path | str = DB_PATH) -> dict:
 # ---------------------------------------------------------------------------
 def get_meta(key: str, default=None, db_path: Path | str = DB_PATH):
     with connect(db_path) as conn:
-        row = conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        row = one(conn.execute("SELECT value FROM meta WHERE key = ?", (key,)))
     return row["value"] if row else default
 
 

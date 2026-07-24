@@ -58,14 +58,21 @@ JobHunting/
 │   └── email_ingest.py  # documented stretch-goal stub (IMAP; not built)
 ├── storage.py           # SQLite schema, upserts, dedupe, queries
 ├── matcher.py           # scoring against config.yaml
-├── app.py               # Flask dashboard
+├── app.py               # local Flask dashboard
+├── streamlit_app.py     # hosted Streamlit dashboard (Streamlit Cloud)
 ├── digest.py            # HTML digest + optional SMTP email
 ├── run.py               # pipeline entry point (--once / --schedule / …)
 ├── config.yaml          # your search criteria + scoring weights
-├── .env.example         # template for API keys / SMTP creds
+├── .env.example         # template for API keys / SMTP / Turso creds
 ├── requirements.txt
-└── templates/index.html # dashboard UI (plain HTML/CSS/vanilla JS)
+├── templates/index.html # Flask dashboard UI (plain HTML/CSS/vanilla JS)
+└── .github/workflows/
+    └── daily.yml        # scheduled daily fetch + digest (GitHub Actions)
 ```
+
+There are two dashboards over the same data: **`app.py`** (Flask, for running
+locally) and **`streamlit_app.py`** (Streamlit, for free hosting). Use whichever
+suits you — they share the exact same back end.
 
 ---
 
@@ -254,6 +261,75 @@ from your own mailbox over IMAP. The interface and plan are documented in
 
 ---
 
+## Hosting it for free (Streamlit Cloud + Turso)
+
+You don't have to run this on your own machine. The free, private setup is:
+
+- **Streamlit Community Cloud** hosts the dashboard (`streamlit_app.py`) — it
+  runs real Python, so the fetchers work, and you can mark it **private** so
+  only your own login can see it.
+- **Turso** ([turso.tech](https://turso.tech)) provides a free, SQLite-compatible
+  cloud database, so your data survives Streamlit's ephemeral filesystem.
+- **GitHub Actions** (`.github/workflows/daily.yml`) runs the daily fetch +
+  digest for free, writing to the same Turso database.
+
+The storage backend switches automatically: set `TURSO_DATABASE_URL` (and
+`TURSO_AUTH_TOKEN`) and the app uses Turso; leave them unset and it uses a local
+`jobs.db`. Same code either way.
+
+### 1. Create a Turso database
+
+Sign up at [turso.tech](https://turso.tech) (free tier), then either in their web
+dashboard or with their CLI:
+
+```bash
+turso db create jobhunting
+turso db show jobhunting --url          # -> libsql://... (TURSO_DATABASE_URL)
+turso db tokens create jobhunting       # -> the auth token (TURSO_AUTH_TOKEN)
+```
+
+The `jobs`/`meta` tables are created automatically on first run.
+
+### 2. Deploy the dashboard to Streamlit Cloud
+
+1. Push this repo to GitHub (already done if you're reading this there).
+2. At [share.streamlit.io](https://share.streamlit.io), **New app** → pick this
+   repo/branch, set **Main file path** to `streamlit_app.py`.
+3. In **Advanced settings → Secrets**, paste TOML (this is where your keys live —
+   never in the code):
+   ```toml
+   TURSO_DATABASE_URL = "libsql://your-db.turso.io"
+   TURSO_AUTH_TOKEN   = "your-token"
+   REED_API_KEY       = "your-reed-key"
+   ADZUNA_APP_ID      = "your-adzuna-id"
+   ADZUNA_APP_KEY     = "your-adzuna-key"
+   # optional, for the digest email:
+   SMTP_HOST = "smtp.gmail.com"
+   SMTP_USER = "you@gmail.com"
+   SMTP_PASSWORD = "app-password"
+   DIGEST_TO = "you@gmail.com"
+   ```
+4. Deploy. Use the app's **Fetch new jobs now** button to pull listings, then
+   filter and Save/Dismiss as usual.
+5. **Make it private:** in the app's settings, restrict viewers to your own
+   email so it isn't publicly accessible (the dashboard has no login of its own).
+
+### 3. Schedule the daily fetch + digest (GitHub Actions)
+
+`.github/workflows/daily.yml` runs `python run.py --once` every morning. Add the
+same values as **repository secrets** (Settings → Secrets and variables →
+Actions): `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `REED_API_KEY`,
+`ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, and the `SMTP_*` / `DIGEST_TO` set if you want
+the email. With SMTP configured you get the digest in your inbox; without it,
+the digest is uploaded as a workflow artifact. You can also trigger it manually
+from the **Actions** tab. Because data lives in Turso, nothing is committed back
+to the repo.
+
+> Tip: you can run the hosted stack and your local machine against the *same*
+> Turso DB — just put the `TURSO_*` values in your local `.env` too.
+
+---
+
 ## Data model
 
 A single SQLite table, `jobs`:
@@ -271,5 +347,8 @@ A single SQLite table, `jobs`:
 | `dedupe_key` | normalised title+company+location, for cross-source dedupe |
 
 The DB file defaults to `jobs.db` in the project folder; override with the
-`JOBS_DB` environment variable if you want it elsewhere. It's git-ignored.
+`JOBS_DB` environment variable if you want it elsewhere. It's git-ignored. Set
+`TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` instead to use a hosted Turso database
+(see [Hosting](#hosting-it-for-free-streamlit-cloud--turso)) — the schema and
+queries are identical on both backends.
 ```

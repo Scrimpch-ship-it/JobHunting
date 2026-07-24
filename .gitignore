@@ -7,6 +7,12 @@ jobs.db-journal
 digest.html
 *.log
 
+# Turso embedded-replica cache (local cache of the hosted DB)
+turso-replica.db
+turso-replica.db-*
+*.db-shm
+*.db-wal
+
 # Python
 __pycache__/
 *.py[cod]
