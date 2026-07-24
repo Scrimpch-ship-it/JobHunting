@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Aggregator</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --ink: #1a1a2e; --muted: #6b7280;
+    --line: #e5e7eb; --accent: #1d4ed8; --good: #16a34a; --warn: #ca8a04;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 14px; line-height: 1.5;
+  }
+  header {
+    background: #111827; color: #fff; padding: 14px 20px;
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+  }
+  header h1 { font-size: 17px; margin: 0; }
+  header .counts { font-size: 12px; color: #cbd5e1; }
+  header .counts b { color: #fff; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 18px 16px 60px; }
+  form.filters {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px; margin-bottom: 16px; display: grid; gap: 10px;
+    grid-template-columns: 2fr 1fr 1fr 1fr 1fr auto; align-items: end;
+  }
+  form.filters label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+  form.filters input, form.filters select {
+    width: 100%; padding: 7px 8px; border: 1px solid var(--line);
+    border-radius: 7px; font-size: 13px; background: #fff;
+  }
+  form.filters button {
+    padding: 8px 14px; border: 0; border-radius: 7px; background: var(--accent);
+    color: #fff; font-weight: 600; cursor: pointer;
+  }
+  form.filters .reset { background: #e5e7eb; color: #111827; text-decoration: none; padding: 8px 12px; border-radius: 7px; text-align: center; }
+  @media (max-width: 760px) { form.filters { grid-template-columns: 1fr 1fr; } }
+
+  .meta-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; color: var(--muted); font-size: 12px; }
+
+  .job {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px 16px; margin-bottom: 10px; transition: opacity .2s;
+  }
+  .job.dismissed { opacity: .5; }
+  .job .top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  .job .title { font-size: 15px; font-weight: 600; color: var(--accent); text-decoration: none; }
+  .job .title:hover { text-decoration: underline; }
+  .job .score {
+    font-size: 12px; font-weight: 700; color: #fff; border-radius: 12px;
+    padding: 2px 9px; white-space: nowrap;
+  }
+  .job .sub { color: #4b5563; font-size: 13px; margin-top: 5px; }
+  .job .tags { margin-top: 7px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .tag {
+    font-size: 11px; color: var(--muted); background: #f3f4f6;
+    border: 1px solid var(--line); border-radius: 20px; padding: 1px 8px;
+  }
+  .tag.status-new { background: #dbeafe; color: #1e40af; border-color: #bfdbfe; }
+  .tag.status-saved { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
+  .tag.status-dismissed { background: #f3f4f6; color: #6b7280; }
+  .actions { margin-top: 10px; display: flex; gap: 8px; }
+  .actions button {
+    font-size: 12px; padding: 5px 12px; border-radius: 7px; cursor: pointer;
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+  }
+  .actions button.save { border-color: var(--good); color: var(--good); }
+  .actions button.dismiss { border-color: #d1d5db; }
+  .actions button.reset-status { color: var(--muted); }
+  .actions button:disabled { opacity: .4; cursor: default; }
+  .desc { margin-top: 10px; font-size: 13px; color: #374151; display: none; }
+  .desc.open { display: block; }
+  .toggle-desc { background: none; border: 0; color: var(--accent); cursor: pointer; font-size: 12px; padding: 0; margin-top: 8px; }
+  .empty { background: #fff; border: 1px dashed #d1d5db; border-radius: 10px; padding: 40px; text-align: center; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Job Aggregator</h1>
+  <div class="counts">
+    {% for st in statuses %}<span><b>{{ counts.get(st, 0) }}</b> {{ st }}</span>{% if not loop.last %} &nbsp;·&nbsp; {% endif %}{% endfor %}
+  </div>
+</header>
+
+<div class="wrap">
+  <form class="filters" method="get" action="/">
+    <div>
+      <label for="q">Search</label>
+      <input type="text" id="q" name="q" value="{{ current.q }}" placeholder="title, company, keyword…">
+    </div>
+    <div>
+      <label for="status">Status</label>
+      <select id="status" name="status">
+        <option value="">any</option>
+        {% for st in statuses %}<option value="{{ st }}" {% if current.status == st %}selected{% endif %}>{{ st }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="source">Source</label>
+      <select id="source" name="source">
+        <option value="">any</option>
+        {% for s in sources %}<option value="{{ s }}" {% if current.source == s %}selected{% endif %}>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="min_score">Min score</label>
+      <input type="number" id="min_score" name="min_score" value="{{ current.min_score }}" min="0" max="100" step="5">
+    </div>
+    <div>
+      <label for="sort">Sort</label>
+      <select id="sort" name="sort">
+        {% for opt in ['score', 'date', 'title', 'company', 'source'] %}
+        <option value="{{ opt }}" {% if current.sort == opt %}selected{% endif %}>{{ opt }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div style="display:flex; gap:6px;">
+      <button type="submit">Apply</button>
+      <a class="reset" href="/">Clear</a>
+    </div>
+    <input type="hidden" name="order" value="{{ current.order }}">
+  </form>
+
+  <div class="meta-row">
+    <span>{{ total }} job{{ '' if total == 1 else 's' }} shown (duplicates collapsed)</span>
+    <span>
+      order:
+      <a href="?{{ 'sort=' ~ current.sort ~ '&order=desc' }}{% if current.q %}&q={{ current.q }}{% endif %}{% if current.status %}&status={{ current.status }}{% endif %}{% if current.source %}&source={{ current.source }}{% endif %}" {% if current.order != 'asc' %}style="font-weight:700"{% endif %}>desc</a>
+      /
+      <a href="?{{ 'sort=' ~ current.sort ~ '&order=asc' }}{% if current.q %}&q={{ current.q }}{% endif %}{% if current.status %}&status={{ current.status }}{% endif %}{% if current.source %}&source={{ current.source }}{% endif %}" {% if current.order == 'asc' %}style="font-weight:700"{% endif %}>asc</a>
+    </span>
+  </div>
+
+  {% if not jobs %}
+    <div class="empty">No jobs match these filters.<br>Run <code>python run.py --once</code> to fetch some, then reload.</div>
+  {% endif %}
+
+  {% for job in jobs %}
+  <div class="job {% if job.status == 'dismissed' %}dismissed{% endif %}" id="job-{{ job.id }}" data-id="{{ job.id }}">
+    <div class="top">
+      <a class="title" href="{{ job.url }}" target="_blank" rel="noopener">{{ job.title }}</a>
+      <span class="score" style="background: {% if job.score >= 70 %}var(--good){% elif job.score >= 45 %}var(--warn){% else %}var(--muted){% endif %};">{{ '%g'|format(job.score) }}</span>
+    </div>
+    <div class="sub">
+      {% if job.company %}{{ job.company }}{% endif %}
+      {% if job.location %} · {{ job.location }}{% endif %}
+      {% set lo = job.salary_min %}{% set hi = job.salary_max %}
+      {% if lo and hi and lo != hi %} · £{{ '{:,.0f}'.format(lo) }}–£{{ '{:,.0f}'.format(hi) }}
+      {% elif lo or hi %} · £{{ '{:,.0f}'.format(lo or hi) }}{% endif %}
+    </div>
+    <div class="tags">
+      <span class="tag">via {{ job.source }}</span>
+      <span class="tag status-{{ job.status }}" data-status-tag>{{ job.status }}</span>
+      {% if job.duplicate_count and job.duplicate_count > 0 %}<span class="tag">+{{ job.duplicate_count }} dup</span>{% endif %}
+      {% if job.posted_date %}<span class="tag">posted {{ job.posted_date[:10] }}</span>{% endif %}
+    </div>
+    {% if job.description %}
+    <button class="toggle-desc" onclick="toggleDesc({{ job.id }})">Show description ▾</button>
+    <div class="desc" id="desc-{{ job.id }}">{{ job.description[:1200] }}{% if job.description|length > 1200 %}…{% endif %}</div>
+    {% endif %}
+    <div class="actions">
+      <button class="save" onclick="setStatus({{ job.id }}, 'saved')">★ Save</button>
+      <button class="dismiss" onclick="setStatus({{ job.id }}, 'dismissed')">✕ Dismiss</button>
+      <button class="reset-status" onclick="setStatus({{ job.id }}, 'seen')">Reset</button>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<script>
+function toggleDesc(id) {
+  const el = document.getElementById('desc-' + id);
+  el.classList.toggle('open');
+}
+
+async function setStatus(id, status) {
+  const card = document.getElementById('job-' + id);
+  try {
+    const res = await fetch(`/api/jobs/${id}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status })
+    });
+    const data = await res.json();
+    if (!data.ok) { alert('Update failed: ' + (data.error || 'unknown')); return; }
+    // Reflect the change in the UI without a full reload.
+    const tag = card.querySelector('[data-status-tag]');
+    if (tag) {
+      tag.textContent = status;
+      tag.className = 'tag status-' + status;
+    }
+    card.classList.toggle('dismissed', status === 'dismissed');
+  } catch (e) {
+    alert('Network error updating job.');
+  }
+}
+</script>
+</body>
+</html>

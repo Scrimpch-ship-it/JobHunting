@@ -1,0 +1,177 @@
+# =============================================================================
+# Job Aggregator - search & scoring configuration
+# =============================================================================
+# Edit this file to tune what gets fetched and how jobs are scored.
+# No code changes needed. Re-run `python run.py --once` to apply.
+# =============================================================================
+
+# What to search for. These keywords are sent to the APIs (Reed/Adzuna) and
+# used by matcher.py to score results.
+search:
+  # Primary free-text query sent to the job-board APIs.
+  query: "project support officer"
+
+  # Additional queries. Each is fetched separately and results are merged +
+  # deduped. Handy for covering grade/role variations without one giant query.
+  extra_queries:
+    - "programme officer"
+    - "project management office"
+    - "business support officer"
+
+# -----------------------------------------------------------------------------
+# Locations. Used both to query the APIs and to award a location-match score.
+# North East England focus.
+# -----------------------------------------------------------------------------
+locations:
+  # Sent to the APIs as the "where" parameter (one request per location for
+  # the API sources, so you get good regional coverage).
+  targets:
+    - "Newcastle upon Tyne"
+    - "Gateshead"
+    - "Durham"
+    - "Sunderland"
+    - "Middlesbrough"
+    - "Stockton-on-Tees"
+    - "Darlington"
+
+  # Free-text tokens that count as a location match during scoring. Kept
+  # separate from `targets` so you can match loosely (e.g. "Tees Valley",
+  # "North East") without issuing a separate API query for each.
+  match_terms:
+    - "newcastle"
+    - "gateshead"
+    - "durham"
+    - "sunderland"
+    - "north east"
+    - "tyne"
+    - "wear"
+    - "tees"
+    - "teesside"
+    - "middlesbrough"
+    - "stockton"
+    - "darlington"
+    - "hartlepool"
+    - "redcar"
+
+  # How far (miles) from each target location to include, for APIs that
+  # support a distance/radius parameter (Reed does).
+  distance_miles: 12
+
+# -----------------------------------------------------------------------------
+# Salary
+# -----------------------------------------------------------------------------
+salary:
+  # Annual GBP. Jobs below this are penalised (not necessarily excluded, since
+  # many public-sector listings omit salary or list a band).
+  minimum: 28000
+  # Treat jobs with no salary data as neutral rather than penalised.
+  unknown_is_ok: true
+
+# -----------------------------------------------------------------------------
+# Keyword scoring
+# -----------------------------------------------------------------------------
+keywords:
+  # Strong signals. A hit in the title is worth more than in the description.
+  include:
+    - "project support"
+    - "project officer"
+    - "programme officer"
+    - "programme support"
+    - "project coordinator"
+    - "pmo"
+    - "project management office"
+    - "business support"
+    - "project administrator"
+    - "governance"
+    - "stakeholder"
+
+  # Grade / seniority terms common in UK public-sector and council roles.
+  # Weighted higher than ordinary include keywords.
+  grades:
+    - "heo"          # Higher Executive Officer
+    - "seo"          # Senior Executive Officer
+    - "eo"           # Executive Officer
+    - "pmo"
+    - "grade 6"
+    - "grade 7"
+    - "band 5"
+    - "band 6"
+    - "band 7"
+
+  # Any of these in the title/description tanks the score (likely irrelevant).
+  exclude:
+    - "senior developer"
+    - "software engineer"
+    - "sales executive"
+    - "care assistant"
+    - "hgv"
+    - "cleaner"
+    - "chef"
+    - "nurse"
+    - "teaching assistant"
+    - "apprentice"
+
+# -----------------------------------------------------------------------------
+# Scoring weights. Tune to taste; totals are normalised to roughly 0-100.
+# -----------------------------------------------------------------------------
+scoring:
+  title_keyword_points: 12      # per include-keyword hit in the title
+  desc_keyword_points: 4        # per include-keyword hit in the description
+  grade_points: 15             # per grade term hit (title or description)
+  location_match_points: 20     # awarded once if any location term matches
+  recency_max_points: 20        # awarded for a brand-new posting, decaying...
+  recency_halflife_days: 14     # ...with this half-life
+  salary_meets_min_points: 15   # awarded if salary meets the configured minimum
+  below_min_salary_penalty: 20  # subtracted if salary is known and below min
+  exclude_penalty: 60           # subtracted per exclude-keyword hit
+
+# -----------------------------------------------------------------------------
+# Per-source settings
+# -----------------------------------------------------------------------------
+sources:
+  reed:
+    enabled: true
+    results_per_query: 50
+
+  adzuna:
+    enabled: true
+    country: gb
+    results_per_query: 50
+
+  # Regional sources. Each tries its RSS/Atom feed first; if no feed is
+  # configured/available it falls back to a polite scrape of the search page.
+  # Add new regional sources by copying one of these blocks and registering a
+  # fetcher in fetchers/regional.py.
+  regional:
+    nejobs:
+      enabled: true
+      # North East Jobs (northeastjobs.org.uk) - councils & public bodies.
+      # Set to a discovered feed URL to use RSS; leave blank to scrape.
+      rss_url: ""
+      search_url: "https://www.northeastjobs.org.uk/Search/Results"
+      # Politeness for the scrape fallback.
+      request_delay_seconds: 3
+
+    durham:
+      enabled: true
+      # Durham County Council jobs.
+      rss_url: ""
+      search_url: "https://www.durham.gov.uk/jobs"
+      request_delay_seconds: 3
+
+    tees_valley:
+      enabled: true
+      # Tees Valley Combined Authority.
+      rss_url: ""
+      search_url: "https://teesvalley-ca.gov.uk/about/work-for-us/"
+      request_delay_seconds: 3
+
+# -----------------------------------------------------------------------------
+# Digest settings
+# -----------------------------------------------------------------------------
+digest:
+  # Only include jobs scoring at least this in the digest.
+  min_score: 40
+  # Cap the number of jobs in a single digest.
+  max_jobs: 40
+  subject_prefix: "[Job Digest]"

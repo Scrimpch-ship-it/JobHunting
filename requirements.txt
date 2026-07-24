@@ -1,0 +1,14 @@
+# Core
+requests>=2.31.0
+PyYAML>=6.0.1
+python-dotenv>=1.0.0
+
+# Regional sources (RSS parsing + polite scraping)
+feedparser>=6.0.11
+beautifulsoup4>=4.12.3
+
+# Web dashboard
+Flask>=3.0.0
+
+# Scheduled mode (used by run.py --schedule)
+schedule>=1.2.1
