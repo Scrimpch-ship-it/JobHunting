@@ -1,0 +1,18 @@
+# Extra dependencies for the HOSTED setup (Streamlit Cloud dashboard and/or a
+# Turso database). Installs the core requirements plus the hosting-only bits.
+#
+#     pip install -r requirements-hosting.txt
+#
+# Use this file when deploying to Streamlit Community Cloud or in the GitHub
+# Actions workflow - it runs on the Linux images those services use, where
+# these packages install cleanly from prebuilt wheels.
+#
+# NOT needed for local use: running on your own machine with SQLite only needs
+# requirements.txt. (libsql-experimental in particular has no prebuilt wheel for
+# some local setups - e.g. macOS + Python 3.9 - and would try to compile from
+# source, which is why it's kept out of the core file.)
+
+-r requirements.txt
+
+streamlit>=1.36.0
+libsql-experimental>=0.0.40   # Turso / libSQL client (remote SQLite)

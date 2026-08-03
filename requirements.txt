@@ -1,4 +1,13 @@
-# Core
+# Core dependencies for running LOCALLY (SQLite + Flask dashboard).
+#
+# Everything here is pure-Python or ships prebuilt wheels, so it installs
+# without a compiler on any platform:
+#     pip install -r requirements.txt
+#
+# The hosting extras (Streamlit dashboard + Turso/libSQL) are intentionally
+# NOT in this file: they need native builds that can fail on some setups and
+# aren't needed to run on your own machine. See requirements-hosting.txt.
+
 requests>=2.31.0
 PyYAML>=6.0.1
 python-dotenv>=1.0.0
@@ -12,10 +21,3 @@ Flask>=3.0.0
 
 # Scheduled mode (used by run.py --schedule)
 schedule>=1.2.1
-
-# --- Hosting extras (only needed to run the hosted Streamlit dashboard and/or
-# use a Turso database; local Flask + SQLite use works without these) ---------
-# Streamlit Community Cloud installs from this file, so they live here to make
-# deployment zero-config.
-streamlit>=1.36.0
-libsql-experimental>=0.0.40   # Turso / libSQL client (remote SQLite)
