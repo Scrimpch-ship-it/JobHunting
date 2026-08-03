@@ -2,29 +2,33 @@
 # Job Aggregator - search & scoring configuration
 # =============================================================================
 # Edit this file to tune what gets fetched and how jobs are scored.
-# No code changes needed. Re-run `python run.py --once` to apply.
+# No code changes needed. Re-run `python run.py --once` to apply (scores are
+# recomputed for every job on each run).
+#
+# Tuned for Regan Blakey's profile: PMO / programme / project support &
+# governance, plus data / BI / reporting analysis. North East England, with
+# remote/hybrid roles also treated as a location match.
 # =============================================================================
 
-# What to search for. These keywords are sent to the APIs (Reed/Adzuna) and
-# used by matcher.py to score results.
+# What to search for. These queries are sent to the APIs (Reed/Adzuna) and each
+# is fetched separately per location, then merged + deduped. Keep the list
+# focused - more queries x more locations = more API calls per run.
 search:
-  # Primary free-text query sent to the job-board APIs.
   query: "project support officer"
 
-  # Additional queries. Each is fetched separately and results are merged +
-  # deduped. Handy for covering grade/role variations without one giant query.
   extra_queries:
+    - "PMO analyst"
     - "programme officer"
-    - "project management office"
-    - "business support officer"
+    - "governance officer"
+    - "business analyst"
+    - "data analyst"
+    - "project coordinator"
 
 # -----------------------------------------------------------------------------
 # Locations. Used both to query the APIs and to award a location-match score.
-# North East England focus.
+# North East England focus + remote/hybrid.
 # -----------------------------------------------------------------------------
 locations:
-  # Sent to the APIs as the "where" parameter (one request per location for
-  # the API sources, so you get good regional coverage).
   targets:
     - "Newcastle upon Tyne"
     - "Gateshead"
@@ -34,9 +38,8 @@ locations:
     - "Stockton-on-Tees"
     - "Darlington"
 
-  # Free-text tokens that count as a location match during scoring. Kept
-  # separate from `targets` so you can match loosely (e.g. "Tees Valley",
-  # "North East") without issuing a separate API query for each.
+  # Free-text tokens that count as a location match during scoring. Includes
+  # remote/hybrid, since PMO and analyst roles are often location-flexible.
   match_terms:
     - "newcastle"
     - "gateshead"
@@ -52,64 +55,106 @@ locations:
     - "darlington"
     - "hartlepool"
     - "redcar"
+    - "remote"
+    - "hybrid"
+    - "home based"
+    - "work from home"
 
-  # How far (miles) from each target location to include, for APIs that
-  # support a distance/radius parameter (Reed does).
-  distance_miles: 12
+  # Distance (miles) from each target for APIs that support it (Reed does).
+  distance_miles: 15
 
 # -----------------------------------------------------------------------------
 # Salary
 # -----------------------------------------------------------------------------
 salary:
-  # Annual GBP. Jobs below this are penalised (not necessarily excluded, since
-  # many public-sector listings omit salary or list a band).
-  minimum: 28000
-  # Treat jobs with no salary data as neutral rather than penalised.
+  # Annual GBP. Pitched around HEO / council-officer / analyst level. Jobs below
+  # this are penalised; unknown salaries are treated neutrally (public-sector
+  # listings often show a band or omit it).
+  minimum: 32000
   unknown_is_ok: true
 
 # -----------------------------------------------------------------------------
-# Keyword scoring
+# Keyword scoring. Title hits count for more than description hits.
 # -----------------------------------------------------------------------------
 keywords:
-  # Strong signals. A hit in the title is worth more than in the description.
+  # Strong role signals matching Regan's PMO / programme / analytics profile.
   include:
+    # PMO / programme / project
     - "project support"
     - "project officer"
-    - "programme officer"
-    - "programme support"
     - "project coordinator"
-    - "pmo"
     - "project management office"
+    - "pmo"
+    - "programme officer"
+    - "programme coordinator"
+    - "programme support"
+    - "programme management"
+    - "project manager"
     - "business support"
-    - "project administrator"
+    - "business change"
+    - "transformation"
+    - "change analyst"
+    # Governance / assurance / risk (core to the current council role)
     - "governance"
+    - "assurance"
+    - "risk register"
+    - "raid"
+    - "secretariat"
     - "stakeholder"
+    - "performance analyst"
+    # Data / BI / reporting (the analytics side of the CV)
+    - "business analyst"
+    - "data analyst"
+    - "business intelligence"
+    - "power bi"
+    - "reporting analyst"
+    - "management information"
+    - "mi analyst"
+    - "insight analyst"
+    - "data analytics"
 
-  # Grade / seniority terms common in UK public-sector and council roles.
+  # Grade / seniority terms common in UK public-sector, council and NHS roles.
   # Weighted higher than ordinary include keywords.
   grades:
     - "heo"          # Higher Executive Officer
     - "seo"          # Senior Executive Officer
     - "eo"           # Executive Officer
     - "pmo"
+    - "grade 5"
     - "grade 6"
     - "grade 7"
+    - "grade 8"
+    - "grade 9"
+    - "grade 10"
     - "band 5"
     - "band 6"
     - "band 7"
 
-  # Any of these in the title/description tanks the score (likely irrelevant).
+  # Any of these tanks the score (roles that don't fit the profile).
   exclude:
     - "senior developer"
     - "software engineer"
+    - "full stack"
+    - "devops"
     - "sales executive"
     - "care assistant"
+    - "healthcare assistant"
+    - "support worker"
+    - "social worker"
     - "hgv"
+    - "driver"
     - "cleaner"
     - "chef"
+    - "kitchen"
     - "nurse"
     - "teaching assistant"
+    - "teacher"
+    - "lecturer"
     - "apprentice"
+    - "warehouse"
+    - "retail assistant"
+    - "security officer"
+    - "labourer"
 
 # -----------------------------------------------------------------------------
 # Scoring weights. Tune to taste; totals are normalised to roughly 0-100.
@@ -138,30 +183,23 @@ sources:
     country: gb
     results_per_query: 50
 
-  # Regional sources. Each tries its RSS/Atom feed first; if no feed is
+  # Regional sources. Each tries its RSS/Atom feed first; if none is
   # configured/available it falls back to a polite scrape of the search page.
-  # Add new regional sources by copying one of these blocks and registering a
-  # fetcher in fetchers/regional.py.
   regional:
     nejobs:
       enabled: true
-      # North East Jobs (northeastjobs.org.uk) - councils & public bodies.
-      # Set to a discovered feed URL to use RSS; leave blank to scrape.
       rss_url: ""
       search_url: "https://www.northeastjobs.org.uk/Search/Results"
-      # Politeness for the scrape fallback.
       request_delay_seconds: 3
 
     durham:
       enabled: true
-      # Durham County Council jobs.
       rss_url: ""
       search_url: "https://www.durham.gov.uk/jobs"
       request_delay_seconds: 3
 
     tees_valley:
       enabled: true
-      # Tees Valley Combined Authority.
       rss_url: ""
       search_url: "https://teesvalley-ca.gov.uk/about/work-for-us/"
       request_delay_seconds: 3
@@ -170,8 +208,6 @@ sources:
 # Digest settings
 # -----------------------------------------------------------------------------
 digest:
-  # Only include jobs scoring at least this in the digest.
   min_score: 40
-  # Cap the number of jobs in a single digest.
   max_jobs: 40
   subject_prefix: "[Job Digest]"
