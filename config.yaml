@@ -132,8 +132,15 @@ keywords:
 
   # Any of these tanks the score (roles that don't fit the profile).
   exclude:
+    # Software-dev roles (kept specific so data/BI "developer" titles - e.g.
+    # Power BI Developer - are NOT excluded and still score on the data keywords)
     - "senior developer"
     - "software engineer"
+    - "software developer"
+    - "web developer"
+    - "front end developer"
+    - "back end developer"
+    - "mobile developer"
     - "full stack"
     - "devops"
     - "sales executive"
