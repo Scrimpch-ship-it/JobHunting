@@ -90,12 +90,13 @@ pip install --upgrade pip wheel
 pip install -r requirements.txt
 ```
 
-`requirements.txt` is the lean, local set (SQLite + Flask) and installs without
-a compiler on any platform. The hosting extras (Streamlit + Turso) live in
-`requirements-hosting.txt` and are **not** needed to run locally — don't install
-them on your own machine unless you're hosting (`libsql-experimental` has no
-prebuilt wheel on some setups, e.g. macOS + Python 3.9, and would try to
-compile from Rust source).
+`requirements.txt` installs without a compiler on any platform: the core
+packages are cross-platform, and the two hosting-only packages (Streamlit +
+Turso/libSQL) are marker-gated to Linux, so they're skipped on your own machine
+(a local run uses the Flask dashboard + SQLite and needs neither). They install
+automatically on Streamlit Cloud / GitHub Actions, which are Linux. To preview
+the Streamlit app locally, install it directly with
+`pip install streamlit libsql-experimental`.
 
 > **If `feedparser`/`sgmllib3k` errors while building**, make sure `wheel` is
 > installed (the line above does this). On some Linux systems you may also need:
@@ -301,12 +302,10 @@ The `jobs`/`meta` tables are created automatically on first run.
 
 1. Push this repo to GitHub (already done if you're reading this there).
 2. At [share.streamlit.io](https://share.streamlit.io), **New app** → pick this
-   repo/branch, set **Main file path** to `streamlit_app.py`. Under **Advanced
-   settings → Python dependencies file**, choose **`requirements-hosting.txt`**
-   (it adds the Streamlit + Turso packages on top of the core set; those build
-   cleanly on Streamlit Cloud's Linux). If your Streamlit Cloud only reads
-   `requirements.txt`, add the two lines from `requirements-hosting.txt`
-   (`streamlit`, `libsql-experimental`) to it instead.
+   repo/branch, set **Main file path** to `streamlit_app.py`. Dependencies are
+   read automatically from `requirements.txt`; the Streamlit + Turso packages
+   are marker-gated to Linux, so Streamlit Cloud installs them without any extra
+   configuration.
 3. In **Advanced settings → Secrets**, paste TOML (this is where your keys live —
    never in the code):
    ```toml

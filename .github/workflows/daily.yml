@@ -51,8 +51,8 @@ jobs:
           python -m pip install --upgrade pip
           # sgmllib3k (a feedparser dep) needs the stdlib distutils to build.
           SETUPTOOLS_USE_DISTUTILS=stdlib pip install --no-build-isolation sgmllib3k || true
-          # Hosting deps (adds Turso/libSQL + Streamlit on top of the core set).
-          pip install -r requirements-hosting.txt
+          # Linux runner: the marker-gated Turso/libSQL client installs here too.
+          pip install -r requirements.txt
 
       - name: Run pipeline (fetch, match, digest)
         run: python run.py --once

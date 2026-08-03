@@ -1,13 +1,22 @@
-# Core dependencies for running LOCALLY (SQLite + Flask dashboard).
+# Dependencies for the job aggregator.
 #
-# Everything here is pure-Python or ships prebuilt wheels, so it installs
-# without a compiler on any platform:
-#     pip install -r requirements.txt
+#   pip install -r requirements.txt
 #
-# The hosting extras (Streamlit dashboard + Turso/libSQL) are intentionally
-# NOT in this file: they need native builds that can fail on some setups and
-# aren't needed to run on your own machine. See requirements-hosting.txt.
+# The core packages below are pure-Python or ship prebuilt wheels, so they
+# install without a compiler on macOS / Windows / Linux.
+#
+# The two hosting packages (Streamlit + Turso/libSQL) are gated to Linux with
+# an environment marker: they install automatically on Streamlit Community
+# Cloud and GitHub Actions (Linux, where prebuilt wheels exist) but are skipped
+# on a local machine, so a plain local install stays lean and never tries to
+# compile libsql from source. Running locally uses the Flask dashboard + SQLite,
+# which need none of them.
+#
+# (To preview the Streamlit app locally, install it directly:
+#     pip install streamlit libsql-experimental
+#  though on some setups libsql needs a newer Python - see the README.)
 
+# --- Core (all platforms) ----------------------------------------------------
 requests>=2.31.0
 PyYAML>=6.0.1
 python-dotenv>=1.0.0
@@ -21,3 +30,7 @@ Flask>=3.0.0
 
 # Scheduled mode (used by run.py --schedule)
 schedule>=1.2.1
+
+# --- Hosting only (Linux: Streamlit Cloud / GitHub Actions) ------------------
+streamlit>=1.36.0; platform_system == "Linux"
+libsql-experimental>=0.0.40; platform_system == "Linux"   # Turso / libSQL client
