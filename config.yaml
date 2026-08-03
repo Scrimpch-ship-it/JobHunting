@@ -192,21 +192,30 @@ sources:
 
   # Regional sources. Each tries its RSS/Atom feed first; if none is
   # configured/available it falls back to a polite scrape of the search page.
+  #
+  # DISABLED BY DEFAULT: as of setup, none of these three offer an RSS/Atom feed,
+  # North East Jobs and Durham actively block automated requests (HTTP 403), and
+  # Tees Valley's robots.txt disallows scraping. We don't fight those blocks.
+  # Reed + Adzuna already surface a lot of NE public-sector roles (and most NE
+  # councils, incl. Durham & Gateshead, also post to North East Jobs, which shows
+  # up there indirectly). Correct URLs are kept below so these are ready to turn
+  # back on (enabled: true) if you ever find a legitimate feed - set rss_url to
+  # it, which avoids scraping entirely.
   regional:
     nejobs:
-      enabled: true
-      rss_url: ""
-      search_url: "https://www.northeastjobs.org.uk/Search/Results"
+      enabled: false
+      rss_url: ""                # <- paste a North East Jobs RSS feed here if found
+      search_url: "https://www.northeastjobs.org.uk/alljobs"
       request_delay_seconds: 3
 
     durham:
-      enabled: true
+      enabled: false
       rss_url: ""
-      search_url: "https://www.durham.gov.uk/jobs"
+      search_url: "https://www.durham.gov.uk/CurrentJobVacancies"
       request_delay_seconds: 3
 
     tees_valley:
-      enabled: true
+      enabled: false            # robots.txt disallows scraping; leave off unless a feed exists
       rss_url: ""
       search_url: "https://teesvalley-ca.gov.uk/about/work-for-us/"
       request_delay_seconds: 3
