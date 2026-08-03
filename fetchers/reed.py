@@ -79,6 +79,7 @@ class ReedFetcher(BaseFetcher):
             url=item.get("jobUrl", ""),
             description=strip_html(item.get("jobDescription")),
             posted_date=_reed_date(item.get("date")),
+            closing_date=_reed_date(item.get("expirationDate")),
         )
 
 

@@ -10,6 +10,8 @@ for the status buttons (which hit small JSON endpoints).
 
 from __future__ import annotations
 
+import re
+from datetime import date
 from pathlib import Path
 
 import yaml
@@ -29,12 +31,47 @@ def _load_config() -> dict:
         return {}
 
 
+def _location_options(config: dict) -> list[dict]:
+    """Curated location choices for the filter dropdown: the configured target
+    towns (reduced to a search token) plus Remote/Hybrid."""
+    opts: list[dict] = []
+    seen: set[str] = set()
+    for target in config.get("locations", {}).get("targets", []) or []:
+        token = re.split(r"[ ,\-]", target)[0].lower()
+        if token and token not in seen:
+            seen.add(token)
+            opts.append({"label": target, "value": token})
+    for extra in ("Remote", "Hybrid"):
+        if extra.lower() not in seen:
+            seen.add(extra.lower())
+            opts.append({"label": extra, "value": extra.lower()})
+    return opts
+
+
+def _annotate_closing(jobs: list[dict]) -> list[dict]:
+    """Add days_left / closing_soon to each job from its closing_date."""
+    today = date.today()
+    for j in jobs:
+        j["days_left"] = None
+        j["closing_soon"] = False
+        cd = j.get("closing_date")
+        if cd:
+            try:
+                dl = (date.fromisoformat(str(cd)[:10]) - today).days
+                j["days_left"] = dl
+                j["closing_soon"] = 0 <= dl <= 7
+            except ValueError:
+                pass
+    return jobs
+
+
 @app.route("/")
 def index():
     storage.init_db()  # harmless if already created; avoids a cryptic error
     status = request.args.get("status") or None
     source = request.args.get("source") or None
     search = request.args.get("q") or None
+    location = request.args.get("location") or None
     sort = request.args.get("sort", "score")
     order = request.args.get("order", "desc")
     min_score = request.args.get("min_score", type=float)
@@ -43,20 +80,24 @@ def index():
         status=status,
         source=source,
         search=search,
+        location=location,
         sort=sort,
         order=order,
         min_score=min_score,
     )
+    _annotate_closing(jobs)
     return render_template(
         "index.html",
         jobs=jobs,
         sources=storage.get_sources(),
+        locations=_location_options(_load_config()),
         counts=storage.counts_by_status(),
         statuses=storage.STATUSES,
         current={
             "status": status or "",
             "source": source or "",
             "q": search or "",
+            "location": location or "",
             "sort": sort,
             "order": order,
             "min_score": "" if min_score is None else min_score,

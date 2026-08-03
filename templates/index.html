@@ -26,7 +26,7 @@
   form.filters {
     background: var(--card); border: 1px solid var(--line); border-radius: 10px;
     padding: 12px; margin-bottom: 16px; display: grid; gap: 10px;
-    grid-template-columns: 2fr 1fr 1fr 1fr 1fr auto; align-items: end;
+    grid-template-columns: 2fr 1fr 1fr 1fr 1fr 1fr auto; align-items: end;
   }
   form.filters label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
   form.filters input, form.filters select {
@@ -100,6 +100,13 @@
       </select>
     </div>
     <div>
+      <label for="location">Location</label>
+      <select id="location" name="location">
+        <option value="">any</option>
+        {% for loc in locations %}<option value="{{ loc.value }}" {% if current.location == loc.value %}selected{% endif %}>{{ loc.label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
       <label for="source">Source</label>
       <select id="source" name="source">
         <option value="">any</option>
@@ -113,7 +120,7 @@
     <div>
       <label for="sort">Sort</label>
       <select id="sort" name="sort">
-        {% for opt in ['score', 'date', 'title', 'company', 'source'] %}
+        {% for opt in ['score', 'date', 'closing', 'title', 'company', 'source'] %}
         <option value="{{ opt }}" {% if current.sort == opt %}selected{% endif %}>{{ opt }}</option>
         {% endfor %}
       </select>
@@ -129,9 +136,9 @@
     <span>{{ total }} job{{ '' if total == 1 else 's' }} shown (duplicates collapsed)</span>
     <span>
       order:
-      <a href="?{{ 'sort=' ~ current.sort ~ '&order=desc' }}{% if current.q %}&q={{ current.q }}{% endif %}{% if current.status %}&status={{ current.status }}{% endif %}{% if current.source %}&source={{ current.source }}{% endif %}" {% if current.order != 'asc' %}style="font-weight:700"{% endif %}>desc</a>
+      <a href="?{{ 'sort=' ~ current.sort ~ '&order=desc' }}{% if current.q %}&q={{ current.q }}{% endif %}{% if current.status %}&status={{ current.status }}{% endif %}{% if current.source %}&source={{ current.source }}{% endif %}{% if current.location %}&location={{ current.location }}{% endif %}{% if current.min_score != '' %}&min_score={{ current.min_score }}{% endif %}" {% if current.order != 'asc' %}style="font-weight:700"{% endif %}>desc</a>
       /
-      <a href="?{{ 'sort=' ~ current.sort ~ '&order=asc' }}{% if current.q %}&q={{ current.q }}{% endif %}{% if current.status %}&status={{ current.status }}{% endif %}{% if current.source %}&source={{ current.source }}{% endif %}" {% if current.order == 'asc' %}style="font-weight:700"{% endif %}>asc</a>
+      <a href="?{{ 'sort=' ~ current.sort ~ '&order=asc' }}{% if current.q %}&q={{ current.q }}{% endif %}{% if current.status %}&status={{ current.status }}{% endif %}{% if current.source %}&source={{ current.source }}{% endif %}{% if current.location %}&location={{ current.location }}{% endif %}{% if current.min_score != '' %}&min_score={{ current.min_score }}{% endif %}" {% if current.order == 'asc' %}style="font-weight:700"{% endif %}>asc</a>
     </span>
   </div>
 
@@ -157,6 +164,15 @@
       <span class="tag status-{{ job.status }}" data-status-tag>{{ job.status }}</span>
       {% if job.duplicate_count and job.duplicate_count > 0 %}<span class="tag">+{{ job.duplicate_count }} dup</span>{% endif %}
       {% if job.posted_date %}<span class="tag">posted {{ job.posted_date[:10] }}</span>{% endif %}
+      {% if job.closing_date %}
+        {% if job.days_left is not none and job.days_left < 0 %}
+          <span class="tag" style="color:#9ca3af;">closed {{ job.closing_date[:10] }}</span>
+        {% elif job.closing_soon %}
+          <span class="tag" style="background:#fee2e2;color:#b91c1c;border-color:#fecaca;font-weight:600;">⏳ closes {{ job.closing_date[:10] }}{% if job.days_left is not none %} ({{ job.days_left }}d left){% endif %}</span>
+        {% else %}
+          <span class="tag">closes {{ job.closing_date[:10] }}{% if job.days_left is not none %} ({{ job.days_left }}d){% endif %}</span>
+        {% endif %}
+      {% endif %}
     </div>
     {% if job.description %}
     <button class="toggle-desc" onclick="toggleDesc({{ job.id }})">Show description ▾</button>

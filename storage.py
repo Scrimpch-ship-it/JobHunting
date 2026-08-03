@@ -85,6 +85,7 @@ class Job:
     url: str = ""
     description: str = ""
     posted_date: Optional[str] = None  # ISO date string if known
+    closing_date: Optional[str] = None  # application deadline, ISO, if known
     score: float = 0.0
     status: str = "new"
     # Populated automatically on write.
@@ -205,6 +206,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     url          TEXT    DEFAULT '',
     description  TEXT    DEFAULT '',
     posted_date  TEXT,
+    closing_date TEXT,
     first_seen   TEXT    NOT NULL,
     last_seen    TEXT    NOT NULL,
     score        REAL    DEFAULT 0,
@@ -228,6 +230,18 @@ CREATE TABLE IF NOT EXISTS meta (
 def init_db(db_path: Path | str = DB_PATH) -> None:
     with connect(db_path) as conn:
         conn.executescript(SCHEMA)
+        _migrate(conn)
+
+
+def _migrate(conn) -> None:
+    """Additive schema migrations for databases created by older versions.
+
+    Uses positional access on PRAGMA rows (column name is index 1) so it works
+    on both the sqlite3 and libSQL drivers.
+    """
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(jobs)").fetchall()}
+    if "closing_date" not in existing:
+        conn.execute("ALTER TABLE jobs ADD COLUMN closing_date TEXT")
 
 
 # ---------------------------------------------------------------------------
@@ -252,14 +266,14 @@ def upsert_job(conn: sqlite3.Connection, job: Job) -> tuple[int, bool]:
             INSERT INTO jobs (
                 source, external_id, title, company, location,
                 salary_min, salary_max, url, description, posted_date,
-                first_seen, last_seen, score, status, dedupe_key
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                closing_date, first_seen, last_seen, score, status, dedupe_key
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 job.source, job.external_id, job.title, job.company,
                 job.location, job.salary_min, job.salary_max, job.url,
-                job.description, job.posted_date, now, now, job.score,
-                job.status, job.dedupe_key,
+                job.description, job.posted_date, job.closing_date, now, now,
+                job.score, job.status, job.dedupe_key,
             ),
         )
         return int(cur.lastrowid), True
@@ -270,13 +284,13 @@ def upsert_job(conn: sqlite3.Connection, job: Job) -> tuple[int, bool]:
         UPDATE jobs SET
             title = ?, company = ?, location = ?, salary_min = ?,
             salary_max = ?, url = ?, description = ?, posted_date = ?,
-            last_seen = ?, dedupe_key = ?
+            closing_date = ?, last_seen = ?, dedupe_key = ?
         WHERE id = ?
         """,
         (
             job.title, job.company, job.location, job.salary_min,
             job.salary_max, job.url, job.description, job.posted_date,
-            now, job.dedupe_key, row["id"],
+            job.closing_date, now, job.dedupe_key, row["id"],
         ),
     )
     return int(row["id"]), False
@@ -326,6 +340,7 @@ def query_jobs(
     status: Optional[str] = None,
     source: Optional[str] = None,
     search: Optional[str] = None,
+    location: Optional[str] = None,
     min_score: Optional[float] = None,
     sort: str = "score",
     order: str = "desc",
@@ -341,6 +356,8 @@ def query_jobs(
     sort_columns = {
         "score": "score",
         "date": "COALESCE(posted_date, first_seen)",
+        # Soonest deadline first when ascending; jobs with no closing date sink.
+        "closing": "COALESCE(closing_date, '9999-12-31')",
         "first_seen": "first_seen",
         "last_seen": "last_seen",
         "title": "title",
@@ -358,6 +375,9 @@ def query_jobs(
     if source:
         where.append("source = ?")
         params.append(source)
+    if location:
+        where.append("LOWER(location) LIKE ?")
+        params.append(f"%{location.lower()}%")
     if min_score is not None:
         where.append("score >= ?")
         params.append(min_score)
@@ -397,8 +417,10 @@ def query_jobs(
     def key_fn(r):
         if sort == "score":
             return r["score"]
-        if sort in ("date",):
+        if sort == "date":
             return r.get("posted_date") or r["first_seen"]
+        if sort == "closing":
+            return r.get("closing_date") or "9999-12-31"
         return r.get(sort, "")
     result.sort(key=key_fn, reverse=reverse)
     return result

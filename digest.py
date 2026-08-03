@@ -80,6 +80,7 @@ def _render_job(job: dict) -> str:
     score = job.get("score", 0)
     salary = _salary_text(job)
     posted = escape(str(job.get("posted_date") or job.get("first_seen") or "")[:10])
+    closes = _closing_bit(job)
     dup = job.get("duplicate_count") or 0
     dup_badge = (
         f'<span style="color:#9ca3af;font-size:11px;">&middot; also on {dup} other source{"s" if dup != 1 else ""}</span>'
@@ -87,7 +88,7 @@ def _render_job(job: dict) -> str:
         else ""
     )
     meta_bits = " &middot; ".join(
-        b for b in [company, location, salary, f"posted {posted}" if posted else ""] if b
+        b for b in [company, location, salary, f"posted {posted}" if posted else "", closes] if b
     )
     return f"""
     <div style="background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:14px 16px;margin-bottom:12px;">
@@ -98,6 +99,28 @@ def _render_job(job: dict) -> str:
       <div style="color:#4b5563;font-size:13px;margin-top:5px;">{meta_bits}</div>
       <div style="color:#9ca3af;font-size:11px;margin-top:6px;">via {source} {dup_badge}</div>
     </div>"""
+
+
+def _closing_bit(job: dict) -> str:
+    """Closing-date fragment for the digest, flagging deadlines within 7 days."""
+    from datetime import date
+
+    cd = job.get("closing_date")
+    if not cd:
+        return ""
+    text = str(cd)[:10]
+    try:
+        days_left = (date.fromisoformat(text) - date.today()).days
+    except ValueError:
+        return f"closes {escape(text)}"
+    if days_left < 0:
+        return ""  # already closed - don't clutter the digest
+    if days_left <= 7:
+        return (
+            f'<span style="color:#b91c1c;font-weight:600;">closes {escape(text)} '
+            f'({days_left}d left)</span>'
+        )
+    return f"closes {escape(text)} ({days_left}d)"
 
 
 def _empty_state() -> str:

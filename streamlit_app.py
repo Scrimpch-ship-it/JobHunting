@@ -19,6 +19,8 @@ See the README's "Hosting" section for the full walkthrough.
 from __future__ import annotations
 
 import os
+import re
+from datetime import date
 from pathlib import Path
 
 import streamlit as st
@@ -55,6 +57,38 @@ def salary_text(job: dict) -> str:
     if lo or hi:
         return f"£{(lo or hi):,.0f}"
     return ""
+
+
+def location_options(config: dict) -> list[dict]:
+    """Curated location choices: configured targets (as tokens) + Remote/Hybrid."""
+    opts: list[dict] = []
+    seen: set[str] = set()
+    for target in config.get("locations", {}).get("targets", []) or []:
+        token = re.split(r"[ ,\-]", target)[0].lower()
+        if token and token not in seen:
+            seen.add(token)
+            opts.append({"label": target, "value": token})
+    for extra in ("Remote", "Hybrid"):
+        if extra.lower() not in seen:
+            seen.add(extra.lower())
+            opts.append({"label": extra, "value": extra.lower()})
+    return opts
+
+
+def closing_text(job: dict) -> str | None:
+    """Human label for a job's closing date, flagging deadlines within 7 days."""
+    cd = job.get("closing_date")
+    if not cd:
+        return None
+    try:
+        days_left = (date.fromisoformat(str(cd)[:10]) - date.today()).days
+    except ValueError:
+        return f"closes {str(cd)[:10]}"
+    if days_left < 0:
+        return f"closed {str(cd)[:10]}"
+    if days_left <= 7:
+        return f"⏳ closes {str(cd)[:10]} ({days_left}d left)"
+    return f"closes {str(cd)[:10]} ({days_left}d)"
 
 
 def score_colour(score) -> str:
@@ -107,11 +141,20 @@ with st.sidebar:
     st.divider()
     st.header("Filters")
     search = st.text_input("Search", placeholder="title, company, keyword…")
+    loc_choices = location_options(config)
+    loc_labels = ["any", *[o["label"] for o in loc_choices]]
+    loc_label = st.selectbox("Location", loc_labels)
+    location = (
+        None if loc_label == "any"
+        else next(o["value"] for o in loc_choices if o["label"] == loc_label)
+    )
     status = st.selectbox("Status", ["any", *storage.STATUSES])
     source_opts = ["any", *storage.get_sources()]
     source = st.selectbox("Source", source_opts)
     min_score = st.slider("Minimum score", 0, 100, 0, step=5)
-    sort = st.selectbox("Sort by", ["score", "date", "title", "company", "source"])
+    sort = st.selectbox(
+        "Sort by", ["score", "date", "closing", "title", "company", "source"]
+    )
     order = st.radio("Order", ["desc", "asc"], horizontal=True)
 
 # --- Header metrics --------------------------------------------------------
@@ -125,6 +168,7 @@ jobs = storage.query_jobs(
     status=None if status == "any" else status,
     source=None if source == "any" else source,
     search=search or None,
+    location=location,
     min_score=min_score or None,
     sort=sort,
     order=order,
@@ -160,6 +204,9 @@ for job in jobs:
                 tags.append(f"+{job['duplicate_count']} dup")
             if job.get("posted_date"):
                 tags.append(f"posted {str(job['posted_date'])[:10]}")
+            closes = closing_text(job)
+            if closes:
+                tags.append(closes)
             st.caption(" · ".join(tags))
         with right:
             colour = score_colour(job.get("score"))
